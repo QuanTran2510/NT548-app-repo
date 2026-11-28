@@ -171,6 +171,10 @@ def test_metrics_text_format():
     assert "# TYPE placement_cost_dollars_per_hour gauge" in text
     assert 'placement_solves_total{solver="exhaustive",status="ok"}' in text
     assert "placement_memory_capacity_mi" in text
+    assert 'placement_node_price_dollars_per_hour{site="us-east"} 0.0208' in text
+    assert 'placement_node_memory_model_mi{site="eu-west"} 1300' in text
+    assert 'placement_reserved_memory_model_mi{site="ap-southeast"} 700' in text
+    assert 'placement_pod_memory_request_mi{service="web-api"}' in text
 
 
 if __name__ == "__main__":
