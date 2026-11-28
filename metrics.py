@@ -6,6 +6,8 @@ single source of truth for what /metrics reports.
 import threading
 import time
 
+from data import SITES
+
 _lock = threading.Lock()
 _last = {"result": None, "budget": None, "seconds": None, "at": None}
 _counts = {}          # (solver, status) -> n
@@ -42,6 +44,14 @@ def render():
 
     metric("placement_solves_total", "counter", "Optimiser runs by solver and status.",
            [({"solver": s, "status": st}, n) for (s, st), n in sorted(counts.items())])
+    # Static model parameters. They do not depend on a plan, so Grafana can join them with REAL cluster metrics
+    # (kube-state-metrics): actual cost = actual Ready nodes x price, and "model RAM per node" vs real allocatable.
+    metric("placement_node_price_dollars_per_hour", "gauge", "Model price of one node per site (data.py).",
+           [({"site": j}, s["node_price"]) for j, s in SITES.items()])
+    metric("placement_node_memory_model_mi", "gauge", "Model RAM per node per site (data.py), not measured.",
+           [({"site": j}, s["node_mem_mi"]) for j, s in SITES.items()])
+    metric("placement_reserved_memory_model_mi", "gauge", "Model RAM reserved per site for system pods (data.py).",
+           [({"site": j}, s["reserved_mi"]) for j, s in SITES.items()])
     metric("placement_has_plan", "gauge", "1 if a valid placement has been computed.", [({}, 1 if res else 0)])
     if res:
         metric("placement_cost_dollars_per_hour", "gauge", "Hourly cost of the nodes in the current plan.",
@@ -57,6 +67,8 @@ def render():
                [({"site": j}, m["used_mi"]) for j, m in res["memory"].items()])
         metric("placement_memory_capacity_mi", "gauge", "RAM available for requests per site.",
                [({"site": j}, m["capacity_mi"]) for j, m in res["memory"].items()])
+        metric("placement_pod_memory_request_mi", "gauge", "Memory request per Pod of a service in the plan.",
+               [({"service": s}, p["mem_mi"]) for s, p in res["placement"].items()])
         metric("placement_solve_seconds", "gauge", "Wall time of the last successful solve.",
                [({"solver": res["solver"]}, round(secs, 4))])
         metric("placement_last_success_timestamp_seconds", "gauge", "Unix time of the last valid plan.", [({}, round(at, 3))])
