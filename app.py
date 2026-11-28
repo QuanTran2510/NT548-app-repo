@@ -42,7 +42,7 @@ def _solve_recorded():
     inst = _instance(_params())
     t0 = time.perf_counter()
     res = solve(inst, request.args.get("solver", "auto"))
-    metrics.record(res, inst["budget"], time.perf_counter() - t0)
+    metrics.record(res, inst["budget"], time.perf_counter() - t0, inst)
     return res
 
 
@@ -138,12 +138,18 @@ def create_app():
         base.pop(param, None)
         return jsonify(sweep(param, solver=request.args.get("solver", "auto"), **base))
 
+    seen = {"services": None}            # service names of the last baseline plan computed for /metrics
+
     @app.get("/metrics")
     def prom_metrics():
-        if not metrics.has_plan():                      # first scrape: compute the base plan once
-            inst = build_instance()
+        # Use the SAME instance as the API (built-in + catalog services). The baseline plan is recomputed when the first
+        # scrape arrives or when the catalog gained/lost a service, so a newly onboarded service shows up in Grafana.
+        inst = _instance(_params())
+        names = tuple(sorted(inst["services"]))
+        if names != seen["services"]:
+            seen["services"] = names                     # also when infeasible: do not re-solve on every scrape
             t0 = time.perf_counter()
-            metrics.record(solve(inst, "auto"), inst["budget"], time.perf_counter() - t0)
+            metrics.record(solve(inst, "auto"), inst["budget"], time.perf_counter() - t0, inst)
         return Response(metrics.render(), mimetype="text/plain; version=0.0.4")
 
     @app.get("/healthz")

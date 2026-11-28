@@ -177,6 +177,35 @@ def test_metrics_text_format():
     assert 'placement_pod_memory_request_mi{service="web-api"}' in text
 
 
+def test_metrics_follow_catalog_services():
+    """A service onboarded through the portal must appear in /metrics (and so in Grafana) without any manual solve."""
+    import app as appmod
+    from data import SERVICES
+    new = {"slo_ms": 200, "capacity": 100, "mem_mi": 64, "rps_per_active_user": 0.1, "min_replicas": 1}
+
+    class FakeCache:
+        svc = dict(SERVICES)
+
+        def services(self):
+            return self.svc
+
+    metrics._last.update(result=None, services=None)
+    fake, old_cache = FakeCache(), appmod._cache
+    appmod._cache = fake
+    try:
+        client = appmod.create_app().test_client()
+        text = client.get("/metrics").get_data(as_text=True)
+        assert 'service="web-api"' in text and 'service="billing-api"' not in text
+        fake.svc = {**SERVICES, "billing-api": new}          # catalog gained a service
+        text = client.get("/metrics").get_data(as_text=True)
+        assert 'placement_pods{service="billing-api"' in text
+        assert 'placement_service_slo_ms{service="billing-api"} 200' in text
+        assert 'placement_service_capacity_rps{service="billing-api"} 100' in text
+        assert 'placement_service_demand_rps{service="billing-api",site="us-east"}' in text
+    finally:
+        appmod._cache = old_cache
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

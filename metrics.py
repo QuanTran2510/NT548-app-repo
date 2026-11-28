@@ -9,16 +9,18 @@ import time
 from data import SITES
 
 _lock = threading.Lock()
-_last = {"result": None, "budget": None, "seconds": None, "at": None}
+_last = {"result": None, "budget": None, "seconds": None, "at": None, "services": None}
 _counts = {}          # (solver, status) -> n
 
 
-def record(result, budget, seconds):
+def record(result, budget, seconds, inst=None):
+    """inst (optional): the instance that was solved; its services (incl. catalog ones) feed placement_service_*."""
     with _lock:
         key = (result.get("solver", "?"), result.get("status", "?"))
         _counts[key] = _counts.get(key, 0) + 1
         if result.get("status") == "ok":     # keep the last GOOD plan on /metrics
-            _last.update(result=result, budget=budget, seconds=seconds, at=time.time())
+            _last.update(result=result, budget=budget, seconds=seconds, at=time.time(),
+                         services=(inst or {}).get("services"))
 
 
 def has_plan():
@@ -32,6 +34,7 @@ def _esc(v):
 def render():
     with _lock:
         res, budget, secs, at = _last["result"], _last["budget"], _last["seconds"], _last["at"]
+        svcs = _last["services"]
         counts = dict(_counts)
     out = []
 
@@ -69,6 +72,15 @@ def render():
                [({"site": j}, m["capacity_mi"]) for j, m in res["memory"].items()])
         metric("placement_pod_memory_request_mi", "gauge", "Memory request per Pod of a service in the plan.",
                [({"service": s}, p["mem_mi"]) for s, p in res["placement"].items()])
+        if svcs:       # one row per service of the solved instance: built-in AND onboarded through the portal
+            metric("placement_service_slo_ms", "gauge", "Latency SLO of a service (model input).",
+                   [({"service": n}, v["slo"]) for n, v in svcs.items()])
+            metric("placement_service_capacity_rps", "gauge", "Requests/s one Pod can serve (assumption, not measured).",
+                   [({"service": n}, v["raw_cap"]) for n, v in svcs.items()])
+            metric("placement_service_min_replicas", "gauge", "Minimum replicas of a service.",
+                   [({"service": n}, v["min_replicas"]) for n, v in svcs.items()])
+            metric("placement_service_demand_rps", "gauge", "Modelled demand (req/s) per service and demand region.",
+                   [({"service": n, "site": r}, round(d, 3)) for n, v in svcs.items() for r, d in v["demand"].items()])
         metric("placement_solve_seconds", "gauge", "Wall time of the last successful solve.",
                [({"solver": res["solver"]}, round(secs, 4))])
         metric("placement_last_success_timestamp_seconds", "gauge", "Unix time of the last valid plan.", [({}, round(at, 3))])
